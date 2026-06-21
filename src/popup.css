@@ -1,0 +1,154 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 300px;
+  margin: 0;
+  color: #1f2933;
+  background: #f7f8fa;
+}
+
+.popup {
+  padding: 16px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 18px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.header p {
+  margin-top: 3px;
+  color: #667085;
+  font-size: 12px;
+}
+
+.switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 26px;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switch span {
+  display: block;
+  width: 46px;
+  height: 26px;
+  border: 1px solid #c7ced8;
+  border-radius: 999px;
+  background: #d9dee7;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.switch span::before {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.24);
+  content: "";
+  transition: transform 140ms ease;
+}
+
+.switch input:checked + span {
+  border-color: #0f766e;
+  background: #0f766e;
+}
+
+.switch input:checked + span::before {
+  transform: translateX(20px);
+}
+
+.rates {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 9px 10px;
+  border: 1px solid #d8dee8;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.rate-row span {
+  color: #667085;
+  font-size: 12px;
+}
+
+.rate-row strong {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+
+.status {
+  min-height: 18px;
+  margin-bottom: 12px;
+  color: #667085;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+button {
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  color: #ffffff;
+  background: #1f2933;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 140ms ease, transform 80ms ease;
+}
+
+button:hover {
+  background: #111827;
+}
+
+button:active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.65;
+  transform: none;
+}

@@ -1,0 +1,298 @@
+// ==UserScript==
+// @name         Any page AMD/USD prices in RUB
+// @namespace    local-any-page-rub
+// @version      0.2
+// @description  Adds approximate RUB price near AMD/USD prices on any page
+// @match        *://*/*
+// @run-at       document-idle
+// @grant        GM_xmlhttpRequest
+// @connect      open.er-api.com
+// ==/UserScript==
+
+(function () {
+  'use strict';
+
+  const SCRIPT_PREFIX = '[RUB converter]';
+  const API_URL = 'https://open.er-api.com/v6/latest/RUB';
+  const CACHE_KEY = 'rub_converter_rates_cache_v2';
+  const CACHE_TTL = 6 * 60 * 60 * 1000; // 6 часов
+  const MAX_TEXT_LENGTH = 140;
+  const BADGE_CLASS = 'rub-converter-badge';
+  const SKIP_SELECTOR = [
+    'script',
+    'style',
+    'noscript',
+    'textarea',
+    'input',
+    'select',
+    'option',
+    'code',
+    'pre',
+    '[contenteditable="true"]',
+    `.${BADGE_CLASS}`,
+  ].join(',');
+
+  const rubFormatter = new Intl.NumberFormat('ru-RU', {
+    maximumFractionDigits: 0,
+  });
+
+  const processedTextNodes = new WeakSet();
+  const pendingTextNodes = new WeakSet();
+  let ratesPromise = null;
+  let observer = null;
+  let scanTimer = null;
+
+  function parseAmount(raw) {
+    let value = String(raw)
+      .replace(/\u00a0/g, ' ')
+      .replace(/[^\d.,\s]/g, '')
+      .trim();
+
+    if (!value) return NaN;
+
+    value = value.replace(/\s+/g, '');
+
+    const commaCount = (value.match(/,/g) || []).length;
+    const dotCount = (value.match(/\./g) || []).length;
+    const lastComma = value.lastIndexOf(',');
+    const lastDot = value.lastIndexOf('.');
+    const decimalSeparator = lastComma > lastDot ? ',' : '.';
+    const lastSeparator = Math.max(lastComma, lastDot);
+    const fraction = lastSeparator >= 0 ? value.slice(lastSeparator + 1) : '';
+    const hasDecimalPart =
+      lastSeparator >= 0 &&
+      fraction.length > 0 &&
+      fraction.length <= 2 &&
+      (decimalSeparator === ',' ? commaCount === 1 : dotCount === 1);
+
+    if (hasDecimalPart) {
+      const integerPart = value
+        .slice(0, lastSeparator)
+        .replace(/[.,]/g, '');
+      return Number(`${integerPart}.${fraction}`);
+    }
+
+    return Number(value.replace(/[.,]/g, ''));
+  }
+
+  function formatRub(value) {
+    return `≈ ${rubFormatter.format(value)} ₽`;
+  }
+
+  function getCachedRates() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
+      if (!cached) return null;
+
+      const isFresh = Date.now() - cached.time < CACHE_TTL;
+      if (!isFresh) return null;
+
+      return cached.rates;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveRates(rates) {
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        time: Date.now(),
+        rates,
+      }));
+    } catch {
+      // Кеш необязателен: на некоторых сайтах localStorage может быть закрыт.
+    }
+  }
+
+  function loadRates() {
+    if (ratesPromise) return ratesPromise;
+
+    ratesPromise = new Promise((resolve, reject) => {
+      const cached = getCachedRates();
+      if (cached) {
+        resolve(cached);
+        return;
+      }
+
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url: API_URL,
+        onload: (response) => {
+          try {
+            const data = JSON.parse(response.responseText);
+
+            if (!data?.rates?.AMD || !data?.rates?.USD) {
+              reject(new Error('Не нашёл AMD/USD в ответе API'));
+              return;
+            }
+
+            // API отдаёт: сколько AMD/USD за 1 RUB.
+            // Нам нужно наоборот: сколько RUB за 1 AMD/USD.
+            const rates = {
+              AMD: 1 / data.rates.AMD,
+              USD: 1 / data.rates.USD,
+            };
+
+            saveRates(rates);
+            resolve(rates);
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: reject,
+      });
+    }).catch((error) => {
+      ratesPromise = null;
+      throw error;
+    });
+
+    return ratesPromise;
+  }
+
+  function getPriceFromText(text) {
+    const normalized = text
+      .replace(/\u00a0/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const currencyPatterns = [
+      {
+        currency: 'USD',
+        patterns: [
+          /\$\s*([\d][\d\s.,]*)/,
+          /([\d][\d\s.,]*)\s*(?:\$|USD|US\$|доллар(?:ов|а)?|долл\.?)/i,
+        ],
+      },
+      {
+        currency: 'AMD',
+        patterns: [
+          /֏\s*([\d][\d\s.,]*)/,
+          /([\d][\d\s.,]*)\s*(?:֏|AMD|դրամ(?:ներ)?|драм(?:ов|а)?)/i,
+        ],
+      },
+    ];
+
+    for (const { currency, patterns } of currencyPatterns) {
+      for (const pattern of patterns) {
+        const match = normalized.match(pattern);
+        if (!match) continue;
+
+        const amount = parseAmount(match[1]);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+
+        return {
+          amount,
+          currency,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  function shouldSkipTextNode(node) {
+    const element = node.parentElement;
+    if (!element) return true;
+    if (processedTextNodes.has(node) || pendingTextNodes.has(node)) return true;
+    if (element.closest(SKIP_SELECTOR)) return true;
+
+    const text = node.nodeValue.trim();
+    if (!text || text.length > MAX_TEXT_LENGTH) return true;
+
+    return false;
+  }
+
+  function createRubBadge(rubValue) {
+    const rubBadge = document.createElement('span');
+    rubBadge.className = BADGE_CLASS;
+    rubBadge.textContent = ` ${formatRub(rubValue)}`;
+    rubBadge.style.marginLeft = '6px';
+    rubBadge.style.fontSize = '0.9em';
+    rubBadge.style.opacity = '0.75';
+    rubBadge.style.whiteSpace = 'nowrap';
+    rubBadge.style.fontWeight = 'inherit';
+    rubBadge.style.color = 'inherit';
+    rubBadge.style.display = 'inline';
+    return rubBadge;
+  }
+
+  async function convertTextNode(node, price) {
+    pendingTextNodes.add(node);
+
+    try {
+      const rates = await loadRates();
+      const rubValue = price.amount * rates[price.currency];
+      if (!Number.isFinite(rubValue)) return;
+      if (!node.parentElement || processedTextNodes.has(node)) return;
+
+      node.after(createRubBadge(rubValue));
+      processedTextNodes.add(node);
+    } catch (error) {
+      console.warn(`${SCRIPT_PREFIX} Не удалось загрузить курсы:`, error);
+    } finally {
+      pendingTextNodes.delete(node);
+    }
+  }
+
+  function addRubPrices(root = document.body) {
+    if (!root) return;
+
+    const walker = document.createTreeWalker(
+      root,
+      NodeFilter.SHOW_TEXT,
+      {
+        acceptNode: (node) => {
+          if (shouldSkipTextNode(node)) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      },
+    );
+
+    const textNodes = [];
+    while (walker.nextNode()) {
+      textNodes.push(walker.currentNode);
+    }
+
+    for (const node of textNodes) {
+      const price = getPriceFromText(node.nodeValue);
+      if (!price) continue;
+
+      convertTextNode(node, price);
+    }
+  }
+
+  function scheduleScan(root = document.body) {
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => addRubPrices(root), 150);
+  }
+
+  function init() {
+    addRubPrices();
+
+    observer = new MutationObserver((mutations) => {
+      const shouldScan = mutations.some((mutation) => {
+        if (mutation.type === 'characterData') return true;
+
+        return [...mutation.addedNodes].some((node) => {
+          if (node.nodeType === Node.TEXT_NODE) return true;
+          if (node.nodeType !== Node.ELEMENT_NODE) return false;
+          return !node.matches?.(SKIP_SELECTOR);
+        });
+      });
+
+      if (shouldScan) scheduleScan();
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  }
+
+  if (document.body) {
+    init();
+  } else {
+    document.addEventListener('DOMContentLoaded', init, { once: true });
+  }
+})();

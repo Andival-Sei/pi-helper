@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PI Helper</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div>
+          <h1>PI Helper</h1>
+          <p>AMD и USD в рублях</p>
+        </div>
+        <label class="switch" title="Включить или выключить конвертацию на страницах">
+          <input id="enabled" type="checkbox">
+          <span></span>
+        </label>
+      </header>
+
+      <section class="rates">
+        <div class="rate-row">
+          <span>1 AMD</span>
+          <strong id="amdRate">...</strong>
+        </div>
+        <div class="rate-row">
+          <span>1 USD</span>
+          <strong id="usdRate">...</strong>
+        </div>
+      </section>
+
+      <p id="status" class="status">Загрузка...</p>
+
+      <button id="refresh" type="button">Обновить курс</button>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
