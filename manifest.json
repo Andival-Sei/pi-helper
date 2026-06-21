@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PI Helper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shows approximate RUB prices near AMD and USD prices on web pages.",
   "permissions": [
     "storage",

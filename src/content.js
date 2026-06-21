@@ -3,6 +3,10 @@
 (() => {
   const SCRIPT_PREFIX = '[PI Helper]';
   const MAX_TEXT_LENGTH = 140;
+  const BADGE_MIN_FONT_SIZE = 11;
+  const BADGE_MAX_FONT_SIZE = 16;
+  const BADGE_LARGE_TEXT_SIZE = 14;
+  const LARGE_TEXT_THRESHOLD = 28;
   const BADGE_CLASS = 'pi-helper-rub-badge';
   const SKIP_SELECTOR = [
     'script',
@@ -154,10 +158,63 @@
     return false;
   }
 
-  function createRubBadge(rubValue) {
+  function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
+  }
+
+  function getBadgeFontSize(element) {
+    const sourceFontSize = Number.parseFloat(getComputedStyle(element).fontSize);
+    if (!Number.isFinite(sourceFontSize)) return 13;
+
+    if (sourceFontSize >= LARGE_TEXT_THRESHOLD) {
+      return BADGE_LARGE_TEXT_SIZE;
+    }
+
+    return clamp(sourceFontSize, BADGE_MIN_FONT_SIZE, BADGE_MAX_FONT_SIZE);
+  }
+
+  function findOverflowContainer(element) {
+    let current = element.parentElement;
+    let depth = 0;
+
+    while (current && depth < 5) {
+      const styles = getComputedStyle(current);
+      const overflow = `${styles.overflow} ${styles.overflowX}`;
+      const clipsContent = /hidden|clip|auto|scroll/.test(overflow);
+
+      if (current.clientWidth > 0 && clipsContent) {
+        return current;
+      }
+
+      current = current.parentElement;
+      depth += 1;
+    }
+
+    return element.parentElement;
+  }
+
+  function shrinkBadgeIfNeeded(badge) {
+    const container = findOverflowContainer(badge);
+    if (!container || container.clientWidth <= 0) return;
+
+    let fontSize = Number.parseFloat(badge.style.fontSize);
+
+    while (
+      Number.isFinite(fontSize) &&
+      fontSize > BADGE_MIN_FONT_SIZE &&
+      container.scrollWidth > container.clientWidth + 1
+    ) {
+      fontSize -= 1;
+      badge.style.fontSize = `${fontSize}px`;
+    }
+  }
+
+  function createRubBadge(rubValue, sourceElement) {
     const rubBadge = document.createElement('span');
     rubBadge.className = BADGE_CLASS;
     rubBadge.textContent = ` ${formatRub(rubValue)}`;
+    rubBadge.title = formatRub(rubValue);
+    rubBadge.style.fontSize = `${getBadgeFontSize(sourceElement)}px`;
     return rubBadge;
   }
 
@@ -170,8 +227,9 @@
       if (!Number.isFinite(rubValue)) return;
       if (!settings.enabled || !node.parentElement || processedTextNodes.has(node)) return;
 
-      const badge = createRubBadge(rubValue);
+      const badge = createRubBadge(rubValue, node.parentElement);
       node.after(badge);
+      requestAnimationFrame(() => shrinkBadgeIfNeeded(badge));
       processedTextNodes.set(node, badge);
     } catch (error) {
       console.warn(`${SCRIPT_PREFIX} Не удалось загрузить курсы:`, error);
